@@ -2,7 +2,19 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
-## [2.0.0] — não lançado
+## [2.1.0] — não lançado
+
+### Adicionado
+- Exportação em HTML (`-ExportarHtml` / `-CaminhoHtml`, ou opção `[3]` no menu
+  interativo): relatório formatado com cabeçalho (dias considerados, data de geração,
+  total encontrado) e tabela dos usuários, pronto para abrir no navegador ou anexar a
+  um laudo. Valores de célula são escapados automaticamente pelo `ConvertTo-Html`.
+- Teste mecânico novo: garante que `-Head`/`-Title`/`-PreContent`/`-PostContent` do
+  `ConvertTo-Html` só recebem string literal — esses 4 parâmetros não são escapados
+  pelo cmdlet (ao contrário dos valores de célula), então nunca podem carregar dado
+  vindo do AD.
+
+## [2.0.0] — 2026-08-30
 
 ### Adicionado
 - Parâmetros `-Dias`, `-Exportar`, `-CaminhoCsv`, `-NaoInterativo` para automação e

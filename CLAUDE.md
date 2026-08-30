@@ -16,6 +16,13 @@ Arquivo único, zero dependências, Windows PowerShell 5.1.
   dentro do bloco) é a forma correta e documentada — não trocar por interpolação de
   string dentro do filtro (isso quebra o parser do AD module).
 - UTF-8 com BOM obrigatório no `.ps1`.
+- **`ConvertTo-Html`: `-Head`/`-Title`/`-PreContent`/`-PostContent` só recebem string
+  literal fixa do script — nunca `$Dias`, nome de domínio, nem qualquer dado
+  consultado/digitado.** Esses 4 parâmetros não são escapados pelo cmdlet (ao
+  contrário dos valores de célula, que passam por `HtmlEncode` automaticamente).
+  Dado dinâmico (resumo com Dias/data/total) entra via `-Body`, mas só depois de
+  passar por `ConvertTo-Html -Fragment` (já escapado) — nunca uma string montada à
+  mão. Guarda mecânica no Pester (AST) trava qualquer variável nesses 4 parâmetros.
 
 ## Verificação
 

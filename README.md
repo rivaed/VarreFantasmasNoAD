@@ -23,12 +23,15 @@ Execute apenas com permissões de leitura no domínio, por profissionais autoriz
 ```
 
 Modo interativo: pergunta os dias de inatividade e o que fazer com o resultado
-(exibir na tela ou exportar CSV).
+(exibir na tela, exportar CSV ou exportar HTML).
 
 ### Modo não interativo (automação / tarefa agendada)
 
 ```powershell
 .\VarreFantasmasNoAD.ps1 -NaoInterativo -Dias 90 -Exportar
+
+# So o relatorio em HTML (para anexar num laudo), sem CSV:
+.\VarreFantasmasNoAD.ps1 -NaoInterativo -Dias 90 -ExportarHtml
 ```
 
 ### Parâmetros
@@ -38,7 +41,9 @@ Modo interativo: pergunta os dias de inatividade e o que fazer com o resultado
 | `-Dias <N>` | Dias de inatividade a considerar. Sem este parâmetro, pergunta. |
 | `-Exportar` | Exporta para CSV em vez de só perguntar o que fazer. |
 | `-CaminhoCsv <arquivo>` | Caminho do CSV. Padrão: `C:\AD_Relatorios\UsuariosInativos_ativos_<dias>dias.csv` |
-| `-NaoInterativo` | Não pergunta nada — exige `-Dias`. |
+| `-ExportarHtml` | Exporta um relatório formatado em HTML, além de qualquer outra saída pedida. |
+| `-CaminhoHtml <arquivo>` | Caminho do HTML. Padrão: `C:\AD_Relatorios\UsuariosInativos_ativos_<dias>dias.html` |
+| `-NaoInterativo` | Não pergunta nada — exige `-Dias`. Sem `-Exportar`/`-CaminhoCsv`/`-ExportarHtml`/`-CaminhoHtml`, gera o CSV por padrão (precisa de alguma saída utilizável). |
 
 **Códigos de saída:** `0` sucesso (mesmo sem resultados) · `1` módulo ActiveDirectory
 ausente · `2` argumento inválido · `3` erro na consulta ao AD.
@@ -68,6 +73,16 @@ conforme o DC consultado", o que é verdade para `lastLogon` mas não para
 - Relatório agora inclui `PasswordLastSet` também, para mais contexto.
 - Resultado ordenado por data (mais inativos primeiro).
 - Códigos de saída definidos, para uso em scripts/tarefas agendadas.
+
+---
+
+## 🖨️ Relatório em HTML
+
+Com `-ExportarHtml` (ou a opção `[3]` no menu interativo), o script gera um relatório
+formatado — cabeçalho com data/hora e total, tabela dos usuários encontrados — pronto
+para abrir no navegador ou anexar a um laudo de atendimento. Nomes e demais dados do AD
+são automaticamente escapados na tabela (`ConvertTo-Html` aplica `HtmlEncode` em todo
+valor de célula), então não há risco de um nome com caracteres especiais quebrar o HTML.
 
 ---
 

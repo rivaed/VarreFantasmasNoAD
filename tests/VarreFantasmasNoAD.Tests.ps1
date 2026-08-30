@@ -40,16 +40,53 @@ Describe 'Documentacao correta sobre lastLogonDate' {
 }
 
 Describe 'Parametros e saidas' {
-    It 'aceita -Dias, -Exportar, -CaminhoCsv e -NaoInterativo' {
+    It 'aceita -Dias, -Exportar, -CaminhoCsv, -ExportarHtml, -CaminhoHtml e -NaoInterativo' {
         $nomes = $script:Ast.ParamBlock.Parameters.Name.VariablePath.UserPath
         $nomes | Should -Contain 'Dias'
         $nomes | Should -Contain 'Exportar'
         $nomes | Should -Contain 'CaminhoCsv'
+        $nomes | Should -Contain 'ExportarHtml'
+        $nomes | Should -Contain 'CaminhoHtml'
         $nomes | Should -Contain 'NaoInterativo'
     }
 
     It 'modo nao interativo sem -Dias sai com erro claro, sem travar em Read-Host' {
         $script:Conteudo | Should -Match 'Modo nao interativo exige -Dias'
+    }
+}
+
+Describe 'Exportacao HTML' {
+    It 'toda chamada a ConvertTo-Html usa -Head/-Title/-PostContent literais (nunca dado do AD, evita HTML injection via ConvertTo-Html)' {
+        # -Head/-Title/-PreContent/-PostContent NAO sao escapados pelo ConvertTo-Html
+        # (confirmado no codigo-fonte oficial do PowerShell) — ao contrario dos valores
+        # de celula (auto-escapados via HtmlEncode). Guarda mecanica: esses parametros
+        # so podem receber string literal fixa. -Body fica de fora de proposito: recebe
+        # o retorno (ja escapado) de 'ConvertTo-Html -Fragment', nunca dado cru.
+        $chamadas = $script:Ast.FindAll({
+                param($no)
+                $no -is [System.Management.Automation.Language.CommandAst] -and
+                $no.GetCommandName() -eq 'ConvertTo-Html'
+            }, $true)
+        $chamadas.Count | Should -BeGreaterThan 0
+        $parametrosSensiveis = @('Head', 'Title', 'PreContent', 'PostContent')
+        foreach ($chamada in $chamadas) {
+            for ($i = 0; $i -lt $chamada.CommandElements.Count; $i++) {
+                $elemento = $chamada.CommandElements[$i]
+                if ($elemento -is [System.Management.Automation.Language.CommandParameterAst] -and
+                    $parametrosSensiveis -contains $elemento.ParameterName) {
+                    $valor = $elemento.Argument
+                    if (-not $valor -and ($i + 1) -lt $chamada.CommandElements.Count) {
+                        $valor = $chamada.CommandElements[$i + 1]
+                    }
+                    $valor | Should -BeOfType [System.Management.Automation.Language.StringConstantExpressionAst] `
+                        -Because "-$($elemento.ParameterName) em '$($chamada.Extent.Text)' precisa ser string literal, nao variavel"
+                }
+            }
+        }
+    }
+
+    It 'o item "Exportar para HTML" existe no menu interativo' {
+        $script:Conteudo | Should -Match 'Exportar para HTML'
     }
 }
 
