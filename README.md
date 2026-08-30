@@ -1,93 +1,93 @@
-# VarreFantasmasNoAD – Usuários ativos que sumiram do domínio
+# 👻 VarreFantasmasNoAD
 
-Script em PowerShell para identificar **contas ativas no Active Directory** que **não realizam logon há mais de X dias**. Ideal para auditoria, manutenção e organização do domínio.
+[![CI](https://github.com/rivaed/VarreFantasmasNoAD/actions/workflows/ci.yml/badge.svg)](https://github.com/rivaed/VarreFantasmasNoAD/actions/workflows/ci.yml)
+
+Script PowerShell **somente leitura** que identifica contas **ativas** no Active
+Directory que não fazem logon há mais de X dias. Ideal para auditoria e manutenção
+do domínio.
+
+Este script **não altera nada no AD** — apenas consulta e gera relatório.
 
 ---
 
 ## ⚠️ Aviso
 
-Este script deve ser executado apenas por administradores de domínio ou profissionais autorizados.  
-Utilize com responsabilidade em ambientes sob sua gestão.
+Execute apenas com permissões de leitura no domínio, por profissionais autorizados.
 
 ---
 
-## 🎯 Objetivo
-
-Localizar usuários que:
-- Estão com a conta ativa (`Enabled = True`)
-- Não realizam logon há um número definido de dias
-
----
-
-## 🛠️ Como usar
-
-1. **Abra o PowerShell como Administrador**
-
-2. Execute o script:
+## 🚀 Como usar
 
 ```powershell
 .\VarreFantasmasNoAD.ps1
 ```
 
-3. Informe a quantidade de dias de inatividade quando solicitado.
+Modo interativo: pergunta os dias de inatividade e o que fazer com o resultado
+(exibir na tela ou exportar CSV).
 
-4. Escolha:
-   - `[1]` Ver a lista diretamente no PowerShell
-   - `[2]` Exportar para um arquivo CSV em `C:\AD_Relatorios`
+### Modo não interativo (automação / tarefa agendada)
 
----
-
-## 📁 Exportação
-
-Se optar por exportar, o script criará (se necessário) a pasta:
-
-```
-C:\AD_Relatorios
+```powershell
+.\VarreFantasmasNoAD.ps1 -NaoInterativo -Dias 90 -Exportar
 ```
 
-E salvará o relatório no arquivo:
+### Parâmetros
 
-```
-UsuariosInativos_ativos_[Xdias].csv
-```
+| Parâmetro | Descrição |
+|---|---|
+| `-Dias <N>` | Dias de inatividade a considerar. Sem este parâmetro, pergunta. |
+| `-Exportar` | Exporta para CSV em vez de só perguntar o que fazer. |
+| `-CaminhoCsv <arquivo>` | Caminho do CSV. Padrão: `C:\AD_Relatorios\UsuariosInativos_ativos_<dias>dias.csv` |
+| `-NaoInterativo` | Não pergunta nada — exige `-Dias`. |
 
----
-
-## 🔍 O que ele verifica
-
-- Atributo `lastLogonDate`
-- Usuários com a conta ativa
-- Inatividade superior ao número de dias informado
+**Códigos de saída:** `0` sucesso (mesmo sem resultados) · `1` módulo ActiveDirectory
+ausente · `2` argumento inválido · `3` erro na consulta ao AD.
 
 ---
 
-## 🧠 Exemplos de uso
+## 📐 Sobre a precisão do `lastLogonDate`
 
-- Identificar contas “fantasmas” em ambientes grandes
-- Antecipar políticas de desativação de contas
-- Manter a base do AD limpa e atualizada
+O atributo usado (`lastLogonDate`, derivado de `lastLogonTimestamp`) **é replicado**
+entre todos os Controladores de Domínio — ao contrário do atributo bruto `lastLogon`
+(esse sim varia por DC). Mas `lastLogonDate` tem um **atraso de atualização de até
+~14 dias por padrão** (`msDS-LogonTimeSyncInterval`), para reduzir tráfego de
+replicação. Ou seja: o valor pode estar até ~14 dias desatualizado em relação ao
+logon real mais recente — considere essa margem ao definir o limite de dias.
+
+*(A v1 deste script tinha essa explicação invertida — dizia que o valor "variava
+conforme o DC consultado", o que é verdade para `lastLogon` mas não para
+`lastLogonDate`. Corrigido na v2.)*
+
+---
+
+## 📝 O que mudou da v1
+
+- Parâmetros para automação/agendamento (`-Dias`, `-Exportar`, `-CaminhoCsv`,
+  `-NaoInterativo`) em vez de sempre depender de `Read-Host`.
+- Corrigida a explicação sobre a precisão do `lastLogonDate` (veja acima).
+- Relatório agora inclui `PasswordLastSet` também, para mais contexto.
+- Resultado ordenado por data (mais inativos primeiro).
+- Códigos de saída definidos, para uso em scripts/tarefas agendadas.
 
 ---
 
-## 💡 Requisitos
+## 📌 Limitações da validação
 
-- Windows Server com módulo `ActiveDirectory` habilitado
-- Permissões de leitura no domínio
-
----
-
-## 🛡️ Ética e responsabilidade
-
-Este script não altera nada no AD – apenas lê e gera relatório.  
-Ideal para inventário e auditorias regulares.  
-**Não utilize em ambientes críticos sem testes prévios.**
+Não há como consultar um Active Directory de verdade fora de um domínio real — a
+validação automatizada cobre sintaxe, parâmetros e o caminho de "módulo ausente"
+(que roda de verdade no CI). **Teste num ambiente AD de laboratório antes de usar em
+produção**, e valide os resultados contra o que você já sabe do seu domínio.
 
 ---
+
+## 📝 Requisitos
+
+- Windows Server (ou Windows 10/11 com RSAT) com o módulo `ActiveDirectory`
+- Permissões de leitura no Active Directory
 
 ## 📄 Licença
 
-Distribuído sob a licença [MIT](LICENSE).  
-Livre para uso, modificação e redistribuição com os devidos créditos.
+[MIT](LICENSE).
 
 ---
 

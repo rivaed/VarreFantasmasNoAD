@@ -1,95 +1,147 @@
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  Identifica usuários ATIVOS no Active Directory que não realizam logon há mais de X dias.
+    Identifica usuarios ATIVOS no Active Directory que nao fazem logon ha mais de X dias.
 
 .DESCRIPTION
-  O script consulta o atributo lastLogonDate de contas ativas e permite exibir ou exportar o relatório.
-  Atenção: lastLogonDate pode variar conforme o controlador de domínio consultado.
+    Consulta o atributo lastLogonDate (derivado de lastLogonTimestamp) de contas
+    habilitadas. Esse atributo E REPLICADO entre todos os Controladores de Dominio —
+    ao contrario do atributo bruto lastLogon, que nao e replicado e por isso varia
+    conforme o DC consultado. lastLogonDate tem, no entanto, um atraso de atualizacao
+    de ate ~14 dias por padrao (msDS-LogonTimeSyncInterval), para reduzir trafego de
+    replicacao — ou seja, o valor mostrado pode estar ate ~14 dias desatualizado em
+    relacao ao logon real mais recente. Leia "Sobre a precisao" no README.
 
-.NOTAS
-  Autor: rivaed
-  Compatível com: Windows Server 2016/2019/2022 com módulo ActiveDirectory
-  Requer: Permissões de leitura no AD
+    Este script e SOMENTE LEITURA: nao altera nenhuma conta no Active Directory.
+
+.PARAMETER Dias
+    Numero de dias de inatividade a considerar. Sem este parametro, pergunta.
+
+.PARAMETER Exportar
+    Exporta o relatorio para CSV em vez de so mostrar na tela.
+
+.PARAMETER CaminhoCsv
+    Caminho do arquivo CSV de saida. Padrao: C:\AD_Relatorios\UsuariosInativos_ativos_<dias>dias.csv
+
+.PARAMETER NaoInterativo
+    Nao pergunta nada — exige -Dias. Implica -Exportar se -CaminhoCsv/-Exportar nao
+    forem informados (modo nao interativo sempre precisa de uma saida utilizavel).
+
+.EXAMPLE
+    .\VarreFantasmasNoAD.ps1
+    Modo interativo: pergunta os dias e o que fazer com o resultado.
+
+.EXAMPLE
+    .\VarreFantasmasNoAD.ps1 -NaoInterativo -Dias 90 -Exportar
+    Gera o CSV direto, sem perguntas — para agendar como tarefa periodica.
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Script de console interativo: mensagens de progresso fazem parte da UX.')]
+[CmdletBinding()]
+param(
+    [ValidateRange(1, 3650)]
+    [int]$Dias,
 
-# Configura o console para UTF-8
-chcp 65001 > $null
+    [switch]$Exportar,
 
-# Verifica se o módulo ActiveDirectory está disponível e o importa
+    [ValidateNotNullOrEmpty()]
+    [string]$CaminhoCsv,
+
+    [switch]$NaoInterativo
+)
+
+# Console em UTF-8 para acentos em pt-BR.
+try { chcp 65001 > $null } catch { Write-Verbose 'chcp indisponivel (normal fora do console do Windows).' }
+
 if (-not (Get-Module -ListAvailable -Name ActiveDirectory)) {
-    Write-Warning "O módulo ActiveDirectory não foi encontrado. Instale o RSAT ou o módulo apropriado."
-    exit
+    Write-Warning 'O modulo ActiveDirectory nao foi encontrado. Instale o RSAT (Windows 10/11) ou a feature "AD DS and AD LDS Tools" (Windows Server).'
+    exit 1
 }
 Import-Module ActiveDirectory
 
-# Solicita número de dias de inatividade
-$dias = Read-Host "Informe o número de dias de inatividade (ex: 90)"
-
-if (-not [int]::TryParse($dias, [ref]$null) -or [int]$dias -le 0) {
-    Write-Warning "Valor inválido. Insira um número inteiro maior que zero."
-    exit
+if (-not $Dias) {
+    if ($NaoInterativo) {
+        Write-Warning 'Modo nao interativo exige -Dias.'
+        exit 2
+    }
+    $entrada = Read-Host 'Informe o numero de dias de inatividade (ex: 90)'
+    if (-not [int]::TryParse($entrada, [ref]$null) -or [int]$entrada -le 0) {
+        Write-Warning 'Valor invalido. Informe um numero inteiro maior que zero.'
+        exit 2
+    }
+    $Dias = [int]$entrada
 }
 
-# Converte e armazena o valor como inteiro
-$diasInt = [int]$dias
+$dataLimite = (Get-Date).AddDays(-$Dias)
 
-$dataLimite = (Get-Date).AddDays(-$diasInt)
+Write-Host ''
+Write-Host "Procurando usuarios ATIVOS que nao logam ha mais de $Dias dias..."
+Write-Host "(lastLogonDate pode estar ate ~14 dias desatualizado — veja o README)"
+Write-Host ''
 
-Write-Host ""
-Write-Host "Procurando usuários ATIVOS que não logam há mais de $diasInt dias..."
-Write-Host ""
-
-# Busca usuários ativos com lastLogonDate inferior à data limite
 try {
-    $usuariosInativos = Get-ADUser -Filter {Enabled -eq $true -and lastLogonDate -lt $dataLimite} -Properties lastLogonDate |
-        Select-Object Name, SamAccountName, Enabled, LastLogonDate
-} catch {
+    $usuariosInativos = Get-ADUser -Filter { Enabled -eq $true -and lastLogonDate -lt $dataLimite } -Properties lastLogonDate, PasswordLastSet |
+        Select-Object Name, SamAccountName, Enabled, LastLogonDate, PasswordLastSet |
+        Sort-Object LastLogonDate
+}
+catch {
     Write-Warning "Erro ao consultar o Active Directory: $_"
-    exit
+    exit 3
 }
 
-if ($usuariosInativos.Count -eq 0) {
-    Write-Host "Nenhum usuário ativo inativo encontrado com mais de $diasInt dias."
-    exit
+if (-not $usuariosInativos -or @($usuariosInativos).Count -eq 0) {
+    Write-Host "Nenhum usuario ativo inativo encontrado com mais de $Dias dias."
+    exit 0
 }
 
-# Menu de ação
-Write-Host "Total encontrado: $($usuariosInativos.Count) usuários."
-Write-Host ""
-Write-Host "O que você deseja fazer?"
-Write-Host "[1] Exibir no PowerShell"
-Write-Host "[2] Exportar para CSV (em C:\AD_Relatorios)"
-$escolha = Read-Host "Digite 1 ou 2"
+$total = @($usuariosInativos).Count
+Write-Host "Total encontrado: $total usuario(s)."
+Write-Host ''
 
-switch ($escolha) {
-    "1" {
-        Write-Host ""
-        $usuariosInativos | Format-Table Name, SamAccountName, LastLogonDate -AutoSize
-        Read-Host "Pressione Enter para sair"
+function Export-Relatorio {
+    param($Dados, $CaminhoDestino)
+    $pasta = Split-Path -Path $CaminhoDestino -Parent
+    if ($pasta -and -not (Test-Path -Path $pasta)) {
+        New-Item -Path $pasta -ItemType Directory -Force | Out-Null
     }
-    "2" {
-        $pastaRelatorio = "C:\AD_Relatorios"
-        if (-not (Test-Path -Path $pastaRelatorio)) {
-            New-Item -Path $pastaRelatorio -ItemType Directory | Out-Null
+    try {
+        $Dados | Export-Csv -Path $CaminhoDestino -NoTypeInformation -Encoding UTF8
+        Write-Host ''
+        Write-Host "Arquivo exportado com sucesso:"
+        Write-Host $CaminhoDestino
+        return $true
+    }
+    catch {
+        Write-Warning "Erro ao exportar o arquivo: $_"
+        return $false
+    }
+}
+
+if ($NaoInterativo -or $Exportar -or $CaminhoCsv) {
+    $destino = if ($CaminhoCsv) { $CaminhoCsv } else { Join-Path 'C:\AD_Relatorios' "UsuariosInativos_ativos_${Dias}dias.csv" }
+    [void](Export-Relatorio -Dados $usuariosInativos -CaminhoDestino $destino)
+}
+else {
+    Write-Host "O que voce deseja fazer?"
+    Write-Host "[1] Exibir no PowerShell"
+    Write-Host "[2] Exportar para CSV (em C:\AD_Relatorios)"
+    $escolha = Read-Host "Digite 1 ou 2"
+
+    switch ($escolha) {
+        '1' {
+            Write-Host ''
+            $usuariosInativos | Format-Table Name, SamAccountName, LastLogonDate, PasswordLastSet -AutoSize
+            Read-Host 'Pressione Enter para sair' | Out-Null
         }
-        $nomeArquivo = "UsuariosInativos_ativos_${diasInt}dias.csv"
-        $caminhoArquivo = Join-Path -Path $pastaRelatorio -ChildPath $nomeArquivo
-
-        try {
-            $usuariosInativos | Export-Csv -Path $caminhoArquivo -NoTypeInformation -Encoding UTF8
-            Write-Host ""
-            Write-Host "Arquivo exportado com sucesso:"
-            Write-Host $caminhoArquivo
-        } catch {
-            Write-Warning "Erro ao exportar o arquivo: $_"
+        '2' {
+            $destino = Join-Path 'C:\AD_Relatorios' "UsuariosInativos_ativos_${Dias}dias.csv"
+            [void](Export-Relatorio -Dados $usuariosInativos -CaminhoDestino $destino)
+            Read-Host 'Pressione Enter para sair' | Out-Null
         }
-        Read-Host "Pressione Enter para sair"
-    }
-    default {
-        Write-Warning "Opção inválida. Nenhuma ação realizada."
-        Read-Host "Pressione Enter para sair"
+        default {
+            Write-Warning 'Opcao invalida. Nenhuma acao realizada.'
+        }
     }
 }
 
-Write-Host ""
-Write-Host "Execução concluída."
+Write-Host ''
+Write-Host 'Execucao concluida.'
